@@ -16,13 +16,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
-    name: Aktuellen TimeFlow-Stand veröffentlichen
+  build:
+    name: Aktuellen TimeFlow-Stand prüfen und hochladen
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Projekt laden
         uses: actions/checkout@v4
@@ -63,6 +60,14 @@ jobs:
         with:
           path: _site
 
+  deploy:
+    name: Aktuellen TimeFlow-Stand veröffentlichen
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: GitHub Pages aktualisieren
         id: deployment
         uses: actions/deploy-pages@v4
