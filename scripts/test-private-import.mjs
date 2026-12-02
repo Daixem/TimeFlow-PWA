@@ -119,6 +119,27 @@ const rosterResult = layout({ blocks: [{ paragraphs: [{ lines: rosterLines }] }]
 const mondayEntries = rosterResult.filter((entry) => entry.date.endsWith("-11-02"));
 const tuesdayEntries = rosterResult.filter((entry) => entry.date.endsWith("-11-03"));
 if (mondayEntries.length !== 3 || tuesdayEntries.length !== 3 || !mondayEntries.some((entry) => entry.personName === "Dimitri Benz" && entry.start === "14:00" && !entry.isColleague) || !tuesdayEntries.some((entry) => entry.personName === "Dimitri Benz" && entry.start === "14:00" && !entry.isColleague) || [...mondayEntries, ...tuesdayEntries].filter((entry) => entry.isColleague).length !== 4) throw new Error("Digitaler Wochenplan: Schichten von Montag und Dienstag (eigene und Kollegen) fehlen oder wurden den falschen Tagen zugeordnet.");
+// Synthetic roster: a joined profile name must match a spaced name in OCR.
+storage.setItem("timeflow-profile-v1", JSON.stringify({ name: "MiraMuster" }));
+const anonymousDays = ["02.03", "03.03", "04.03", "05.03", "06.03", "07.03", "08.03"];
+const anonymousLines = [{ words: [rosterWord("KW: 10", 4, 38)] }, ...anonymousDays.map((day, index) => ({ words: [rosterWord(day, 305 + index * 286, 38)] })), { words: [rosterWord("Frühschicht", 4, 207)] }, { words: [rosterWord("Spätschicht", 4, 480)] }];
+const addAnonymousShift = (name, start, end, x, y) => {
+  anonymousLines.push({ words: [rosterWord(name, x, y)] });
+  anonymousLines.push({ words: [rosterWord(start, x + 7, y + 40), rosterWord("-", x + 75, y + 40), rosterWord(end, x + 95, y + 40)] });
+};
+anonymousDays.forEach((_day, index) => {
+  const x = 280 + index * 286;
+  if (index < 4) addAnonymousShift("Mira Muster", "08:00", "16:00", x, 275);
+  addAnonymousShift("Klara Beispiel", "10:00", "18:00", x, index < 4 ? 378 : 275);
+  addAnonymousShift("Jonas Test", "14:00", "22:00", x, 540);
+  if (index === 6) addAnonymousShift("Mira Muster", "16:00", "23:00", x, 643);
+});
+const anonymousResult = layout({ blocks: [{ paragraphs: [{ lines: anonymousLines }] }] }, 2270);
+const ownAnonymous = anonymousResult.filter((entry) => !entry.isColleague);
+const colleagueAnonymous = anonymousResult.filter((entry) => entry.isColleague);
+if (ownAnonymous.length !== 7 || ownAnonymous.filter((entry) => entry.start).length !== 5 || colleagueAnonymous.length !== 14) throw new Error("Anonymer Wochenplan: fünf eigene Dienste, zwei freie Tage und alle Kollegenschichten müssen erkannt werden.");
+for (const date of ["2026-03-06", "2026-03-07"]) if (ownAnonymous.find((entry) => entry.date === date)?.title !== "Frei") throw new Error("Anonymer Wochenplan: nicht belegte Tage müssen frei sein.");
+if (ownAnonymous.find((entry) => entry.date === "2026-03-08")?.title !== "Spätschicht" || colleagueAnonymous.find((entry) => entry.personName === "Jonas Test")?.title !== "Spätschicht") throw new Error("Anonymer Wochenplan: Schichtbezeichnungen wurden vertauscht.");
 storage.setItem("timeflow-private-schedule-learning-v1:local-private-user", JSON.stringify(learnedCorrection.learning));
 const rememberedPlan = parse("01.09.2026 anderes Kürzel 14:00 - 22:00\n02.09.2026 Spaetschicht B 07:30 - 15:00");
 if (rememberedPlan.length !== 2 || rememberedPlan[0].title !== "Spätschicht" || rememberedPlan[1].title !== "Spätschicht") throw new Error("Gespeicherte Korrekturen zu wiederkehrenden Uhrzeiten und Dienstplan-Kürzeln werden bei späteren Importen nicht verwendet.");

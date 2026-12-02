@@ -71,16 +71,31 @@
   };
   const learningKey = () => `timeflow-private-schedule-learning-v1:${userKey()}`;
   const normalizeLearningText = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/gi, "ss").toLowerCase().replace(/ae/g, "a").replace(/oe/g, "o").replace(/ue/g, "u").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+  const profileDisplayName = () => {
+    try { return String(JSON.parse(platform().storage.getItem("timeflow-profile-v1") || "{}")?.name || "").trim(); }
+    catch (_error) { return ""; }
+  };
   const profileName = () => {
-    try {
-      const profile = JSON.parse(platform().storage.getItem("timeflow-profile-v1") || "{}");
-      if (profile.name) return normalizeLearningText(profile.name);
-    } catch (_error) { /* Kontositzung als Ersatz */ }
+    const savedName = profileDisplayName();
+    if (savedName) return normalizeLearningText(savedName);
     try {
       const cached = JSON.parse(platform().storage.getItem("timeflow-platform-session-cache-v1") || "{}");
       const user = cached.session?.user || {};
       return normalizeLearningText(user.user_metadata?.full_name || user.user_metadata?.name || user.name || "");
     } catch (_error) { return ""; }
+  };
+  const isOwnPersonName = (name) => {
+    const compact = (value) => normalizeLearningText(value).replace(/\s/g, "");
+    const candidate = compact(name);
+    if (!candidate) return false;
+    const names = [profileName()];
+    try {
+      const cached = JSON.parse(platform().storage.getItem("timeflow-platform-session-cache-v1") || "{}");
+      const user = cached.session?.user || {};
+      names.push(user.name, user.user_metadata?.full_name, user.user_metadata?.name);
+      if (user.email) names.push(String(user.email).split("@")[0].split("+")[0]);
+    } catch (_error) { /* Das gespeicherte Profil reicht weiterhin aus. */ }
+    return names.some((value) => value && compact(value) === candidate);
   };
   const mondayOf = (value) => {
     const monday = new Date(value);
@@ -375,7 +390,6 @@
         });
       const sections = sectionLines.map((line) => ({ y: line.y, title: shiftTitle(line.words.sort((a, b) => a.bbox.x0 - b.bbox.x0).map((word) => word.text).join(" ")) }))
         .filter((line) => line.title !== "Arbeit").sort((a, b) => a.y - b.y);
-      const ownerName = profileName();
       const rosterHasNames = cellLines.some(({ lines }) => lines.some((line) => personName(line.text)));
       cellLines.forEach(({ header, lines }) => {
         const timeRows = lines.map((line) => {
@@ -391,7 +405,7 @@
           let name = candidates[0]?.name || "";
           if (candidates[0]) consumedNames.add(candidates[0].candidateIndex);
           if (!name) name = personName(line.text);
-          const ownShift = Boolean(name && ownerName && normalizeLearningText(name) === ownerName);
+          const ownShift = Boolean(name && isOwnPersonName(name));
           const noRosterName = !name && !rosterHasNames;
           const directTitle = shiftTitle(line.text);
           const sectionTitle = [...sections].reverse().find((section) => section.y <= line.y)?.title;
@@ -610,7 +624,7 @@
       // Missing data is not proof of a free day. Only an explicit "Frei"
       // entry from the imported plan should be shown or counted as free.
       const weekEntries = weekDates.map((date) => shifts.find((entry) => entry.date === date.toLocaleDateString("sv-SE")) || null); const total = weekEntries.reduce((sum, entry) => sum + (entry ? minutes(entry) : 0), 0);
-      const ownDisplayName = String(read("timeflow-profile-v1", {}).name || "Ich").trim() || "Ich";
+      const ownDisplayName = profileDisplayName() || "Ich";
       const colleagueShifts = readColleagues();
       const colleaguesThisWeek = colleagueShifts.map((entry, index) => ({ ...entry, savedIndex: index })).filter((entry) => entry.date >= weekDates[0].toLocaleDateString("sv-SE") && entry.date <= weekDates[6].toLocaleDateString("sv-SE"));
       const rosterRows = weekDates.map((date, dayIndex) => {
