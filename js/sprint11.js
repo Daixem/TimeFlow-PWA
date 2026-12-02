@@ -318,7 +318,11 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   dialog.addEventListener("cancel", (event) => event.preventDefault());
   settingsPage.querySelectorAll("[data-mode-setting]").forEach((button) => button.addEventListener("click", () => saveMode(button.dataset.modeSetting)));
-  document.addEventListener("timeflow:team-access", (event) => updateTeamAccess(event.detail || {}));
+  document.addEventListener("timeflow:team-access", (event) => {
+    // updateTeamAccess broadcasts the same object to other components. Do not
+    // process our own broadcast again or this becomes an unbounded recursion.
+    if (event.detail !== window.TimeFlowTeamAccess) updateTeamAccess(event.detail || {});
+  });
   updateTeamAccess(window.TimeFlowTeamAccess || { resolved: false });
 
   async function loadTeamAccess() {

@@ -64,6 +64,8 @@ document.addEventListener("DOMContentLoaded", () => {
     message.textContent = "Anmeldung wird geprüft …";
     try {
       const { response } = await post("/api/auth/login", { email: login.querySelector("[name=email]").value, password: login.querySelector("[name=password]").value });
+      if (response.status === 429) { message.textContent = "Zu viele Anmeldeversuche. Bitte warte 15 Minuten und versuche es dann erneut."; return; }
+      if (response.status === 503) { message.textContent = "Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es später erneut."; return; }
       if (!response.ok) throw new Error();
       window.location.reload();
     } catch { message.textContent = "Anmeldung fehlgeschlagen. Prüfe deine Angaben und versuche es erneut."; }
