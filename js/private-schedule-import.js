@@ -3,12 +3,12 @@
   const KEY = "timeflow-private-schedule-v1";
   const COLLEAGUE_KEY_PREFIX = "timeflow-private-colleague-schedule-v1:";
   const colleagueKey = () => `${COLLEAGUE_KEY_PREFIX}${userKey()}`;
-  const PDFJS_MODULE_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs";
-  const PDFJS_WORKER_URL = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs";
   // OCR is a core private-schedule feature. It deliberately uses fixed local
   // assets rather than an unbounded dynamic CDN import that can stall in a PWA.
   const importScriptUrl = document.currentScript?.src || window.location.href;
   const localAssetUrl = (path) => new URL(path, importScriptUrl).toString();
+  const PDFJS_MODULE_URL = localAssetUrl("../vendor/pdfjs/pdf.min.mjs");
+  const PDFJS_WORKER_URL = localAssetUrl("../vendor/pdfjs/pdf.worker.min.mjs");
   const TESSERACT_MODULE_URL = localAssetUrl("../vendor/tesseract/tesseract.esm.min.js");
   const TESSERACT_WORKER_URL = localAssetUrl("../vendor/tesseract/worker.min.js");
   const TESSERACT_CORE_URL = localAssetUrl("../vendor/tesseract/core");
@@ -25,14 +25,19 @@
   const read = () => { try { const value = JSON.parse(platform().storage.getItem(KEY) || "[]"); return Array.isArray(value) ? value : []; } catch (_error) { return []; } };
   const readColleagues = () => { try { const value = JSON.parse(platform().storage.getItem(colleagueKey()) || "[]"); return Array.isArray(value) ? value : []; } catch (_error) { return []; } };
   const saveColleagues = (incoming) => {
-    const merged = new Map(readColleagues().map((entry) => [`${entry.date}|${normalizeLearningText(entry.personName)}`, entry]));
-    incoming.forEach((entry) => merged.set(`${entry.date}|${normalizeLearningText(entry.personName)}`, entry));
+    const personDay = (entry) => `${entry.date}|${normalizeLearningText(entry.personName)}`;
+    const affectedDays = new Set(incoming.map(personDay));
+    // A reimport replaces that person's complete day, while split shifts on
+    // the same day remain separate rows.
+    const merged = new Map(readColleagues().filter((entry) => !affectedDays.has(personDay(entry)))
+      .map((entry) => [`${personDay(entry)}|${entry.start}|${entry.end}`, entry]));
+    incoming.forEach((entry) => merged.set(`${personDay(entry)}|${entry.start}|${entry.end}`, entry));
     const value = [...merged.values()].sort((a, b) => `${a.date}${a.start}${a.personName}`.localeCompare(`${b.date}${b.start}${b.personName}`));
     platform().storage.setItem(colleagueKey(), JSON.stringify(value));
     return value;
   };
   const mergeEntries = (saved, incoming) => {
-    const key = (entry) => entry.isColleague ? `${entry.date}|colleague|${normalizeLearningText(entry.personName)}` : `${entry.date}|personal`;
+    const key = (entry) => entry.isColleague ? `${entry.date}|colleague|${normalizeLearningText(entry.personName)}|${entry.start}|${entry.end}` : `${entry.date}|personal`;
     const merged = new Map(saved.map((entry) => [key(entry), entry]));
     incoming.forEach((entry) => merged.set(key(entry), entry));
     return [...merged.values()].sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`));
@@ -87,6 +92,23 @@
     const monday = mondayOf(januaryFourth);
     monday.setUTCDate(monday.getUTCDate() + (week - 1) * 7);
     return monday;
+  };
+  const isoWeekYear = (value) => {
+    const date = new Date(value);
+    date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
+    return date.getUTCFullYear();
+  };
+  const datedWeekFromRange = (range, weekMarker, now = new Date()) => {
+    if (!range) return weekMarker ? isoWeekMonday(Number(weekMarker[1]), Number(weekMarker[2] || now.getFullYear())) : null;
+    const years = weekMarker?.[2] ? [Number(weekMarker[2]) - 1, Number(weekMarker[2])] : [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1];
+    const candidates = years.map((year) => {
+      const start = new Date(Date.UTC(year, Number(range[2]) - 1, Number(range[1])));
+      const monday = mondayOf(start);
+      const end = new Date(Date.UTC(year + (Number(range[4]) < Number(range[2]) ? 1 : 0), Number(range[4]) - 1, Number(range[3])));
+      return { monday, start, valid: end - monday === 6 * 86400000 && (!weekMarker || (isoWeek(start) === Number(weekMarker[1]) && (!weekMarker[2] || isoWeekYear(start) === Number(weekMarker[2])))) };
+    }).filter((candidate) => candidate.valid);
+    candidates.sort((left, right) => Math.abs(left.start - now) - Math.abs(right.start - now));
+    return candidates[0]?.monday || null;
   };
   const normalizeLearning = (value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return { markers: {}, labels: {}, times: {} };
@@ -172,12 +194,10 @@
     const range = source.match(/(\d{1,2})\s*[./]\s*(\d{2})\s*\.?\s*-\s*(\d{1,2})\s*[./]\s*(\d{2})\s*\.?/);
     const now = new Date();
     const weekMarker = source.match(/\b(?:KW|Kalenderwoche)\s*:?\s*(\d{1,2})(?:\s*[/.-]?\s*(20\d{2}))?\b/i);
-    const weekMonday = range
-      ? mondayOf(new Date(Date.UTC(now.getFullYear(), Number(range[2]) - 1, Number(range[1]))))
-      : weekMarker ? isoWeekMonday(Number(weekMarker[1]), Number(weekMarker[2] || now.getFullYear())) : null;
+    const weekMonday = datedWeekFromRange(range, weekMarker, now);
     const startMonth = Number(range?.[2] || (weekMonday ? weekMonday.getUTCMonth() + 1 : now.getMonth() + 1));
     const endMonth = Number(range?.[4] || (weekMonday ? new Date(weekMonday.getTime() + 6 * 86400000).getUTCMonth() + 1 : startMonth));
-    const startYear = now.getFullYear();
+    const startYear = weekMonday?.getUTCFullYear() || now.getFullYear();
     let pendingDate = "";
     let pendingWeekday = "";
     const result = [];
@@ -284,12 +304,24 @@
     });
     const uniqueHeaders = dateHeaders.sort((a, b) => a.x - b.x).filter((header, index, list) => list.findIndex((item) => item.day === header.day && item.month === header.month) === index);
     const currentDate = new Date();
-    const headerDates = uniqueHeaders.map((header) => {
-      let year = currentDate.getFullYear();
-      let value = new Date(Date.UTC(year, header.month - 1, header.day));
-      if (value < new Date(Date.UTC(year, currentDate.getMonth(), currentDate.getDate() - 60))) { year += 1; value = new Date(Date.UTC(year, header.month - 1, header.day)); }
-      return { ...header, date: value.toISOString().slice(0, 10) };
-    });
+    const headerText = topWords.map((word) => word.text).join(" ");
+    const headerWeek = headerText.match(/\b(?:KW|Kalenderwoche)\s*:?\s*(\d{1,2})(?:\s*[/.-]?\s*(20\d{2}))?\b/i);
+    const candidateYears = headerWeek?.[2] ? [Number(headerWeek[2]) - 1, Number(headerWeek[2])] : [currentDate.getFullYear() - 1, currentDate.getFullYear(), currentDate.getFullYear() + 1];
+    const candidates = candidateYears.map((year) => {
+      const first = uniqueHeaders[0] && new Date(Date.UTC(year, uniqueHeaders[0].month - 1, uniqueHeaders[0].day));
+      if (!first || first.getUTCMonth() + 1 !== uniqueHeaders[0].month || first.getUTCDate() !== uniqueHeaders[0].day) return null;
+      const monday = mondayOf(first);
+      if (headerWeek && (isoWeek(first) !== Number(headerWeek[1]) || (headerWeek[2] && isoWeekYear(first) !== Number(headerWeek[2])))) return null;
+      const dates = uniqueHeaders.map((header) => {
+        for (let day = 0; day < 7; day += 1) {
+          const value = new Date(monday); value.setUTCDate(value.getUTCDate() + day);
+          if (value.getUTCDate() === header.day && value.getUTCMonth() + 1 === header.month) return { ...header, date: value.toISOString().slice(0, 10) };
+        }
+        return null;
+      });
+      return dates.every(Boolean) ? { first, dates } : null;
+    }).filter(Boolean).sort((left, right) => Math.abs(left.first - currentDate) - Math.abs(right.first - currentDate));
+    const headerDates = candidates[0]?.dates || [];
     const firstHeaderDate = headerDates.length ? new Date(`${headerDates[0].date}T12:00:00Z`) : null;
     const firstHeaderMonday = firstHeaderDate ? mondayOf(firstHeaderDate) : null;
     const headerDayIndexes = headerDates.map((header) => {
@@ -384,9 +416,7 @@
     const now = new Date();
     const rangeValid = Boolean(range && Number(range[1]) >= 1 && Number(range[1]) <= 31 && Number(range[3]) >= 1 && Number(range[3]) <= 31 && Number(range[2]) >= 1 && Number(range[2]) <= 12 && Number(range[4]) >= 1 && Number(range[4]) <= 12);
     const weekMarker = allText.match(/\b(?:KW|Kalenderwoche)\s*:?\s*(\d{1,2})(?:\s*[/.-]?\s*(20\d{2}))?\b/i);
-    const weekMonday = rangeValid
-      ? mondayOf(new Date(Date.UTC(now.getFullYear(), Number(range[2]) - 1, Number(range[1]))))
-      : weekMarker ? isoWeekMonday(Number(weekMarker[1]), Number(weekMarker[2] || now.getFullYear())) : null;
+    const weekMonday = datedWeekFromRange(rangeValid ? range : null, weekMarker, now);
     const startMonth = Number(range?.[2] || (weekMonday ? weekMonday.getUTCMonth() + 1 : now.getMonth() + 1)); const endMonth = Number(range?.[4] || (weekMonday ? new Date(weekMonday.getTime() + 6 * 86400000).getUTCMonth() + 1 : startMonth)); const startDay = Number(range?.[1] || weekMonday?.getUTCDate() || 1);
     const leftColumn = words.filter((word) => word.bbox.x0 < imageWidth * .24);
     const detectedDayRows = leftColumn.filter((word) => /^(Mo|Di|Mi|Do|Fr|Sa|So)[.,]?$/i.test(word.text)).map((weekday) => {
@@ -428,7 +458,7 @@
       const band = normalizeOcrTimes(words.filter((word) => { const y = (word.bbox.y0 + word.bbox.y1) / 2; return y >= previousY && y < nextY && word.bbox.x0 >= imageWidth * .18; }).sort((a, b) => a.bbox.x0 - b.bbox.x0).map((word) => word.text).join(" ")).replace(/\b([0-2]?\d)([0-5]\d)\b/g, "$1:$2");
       const times = [...band.matchAll(/(?:^|\D)([0-2]?\d)[:.]([0-5]\d)(?=\D|$)/g)].map((match) => `${match[1].padStart(2, "0")}:${match[2]}`);
       const expectedDay = expectedDays.find((day) => day.day === row.day);
-      const month = expectedDay?.month || (range && row.day < startDay ? endMonth : startMonth); const year = expectedDay ? Number(expectedDay.date.slice(0, 4)) : month < startMonth && endMonth < startMonth ? now.getFullYear() + 1 : now.getFullYear();
+      const month = expectedDay?.month || (range && row.day < startDay ? endMonth : startMonth); const year = expectedDay ? Number(expectedDay.date.slice(0, 4)) : month < startMonth && endMonth < startMonth ? (weekMonday?.getUTCFullYear() || now.getFullYear()) + 1 : weekMonday?.getUTCFullYear() || now.getFullYear();
       const free = times.length < 2;
       const rawMarker = band.trim().replace(/^[\s|:;,-]+|[\s|:;,-]+$/g, "");
       const marker = rawMarker ? rawMarker.toUpperCase().slice(0, 30) : "__EMPTY__";

@@ -1,6 +1,11 @@
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
+const FixedDate = class extends Date {
+  constructor(...args) { super(...(args.length ? args : ["2026-12-02T12:00:00Z"])); }
+  static now() { return new Date("2026-12-02T12:00:00Z").getTime(); }
+};
+
 const code = await readFile(new URL("../js/private-schedule-import.js", import.meta.url), "utf8");
 const scheduleShell = await readFile(new URL("../js/sprint10.js", import.meta.url), "utf8");
 const scheduleStyles = await readFile(new URL("../css/theme-personalization.css", import.meta.url), "utf8");
@@ -15,7 +20,7 @@ const storage = { getItem: (key) => memory.has(key) ? memory.get(key) : null, se
 const context = {
   window: { TimeFlowPlatform: { storage }, location: { href: "https://example.test/TimeFlow-PWA/index.html" }, setTimeout, clearTimeout },
   document: { readyState: "loading", currentScript: { src: "https://example.test/TimeFlow-PWA/js/private-schedule-import.js" }, addEventListener() {} },
-  console, Date, JSON, String, Number, Array, Math, URL, setTimeout, clearTimeout
+  console, Date: FixedDate, JSON, String, Number, Array, Math, URL, setTimeout, clearTimeout
 };
 vm.runInNewContext(code, context);
 const parse = context.window.TimeFlowPrivateScheduleParser;
@@ -59,7 +64,17 @@ const layout = context.window.TimeFlowPrivateScheduleLayoutParser;
 const word = (text, x, y) => ({ text, bbox: { x0: x, y0: y, x1: x + 45, y1: y + 24 } });
 const positioned = { blocks: [{ paragraphs: [{ lines: [{ words: [word("31.08", 400, 20), word("-", 460, 20), word("06.09", 500, 20)] }, { words: [word("Mo", 20, 100), word("31", 25, 130)] }, { words: [word("Di", 20, 220), word("1", 25, 250), word("07:30", 250, 240), word("-", 310, 240), word("15:00", 340, 240)] }, { words: [word("Mi", 20, 340), word("2", 25, 370), word("07:30", 250, 360), word("15:00", 340, 360)] }, { words: [word("Sa", 20, 460), word("5", 25, 490)] }] }] }] };
 const positionedResult = layout(positioned, 600);
-if (positionedResult.length !== 7 || positionedResult[0].title !== "Frei" || positionedResult[0].sourceMarker !== "__EMPTY__" || positionedResult[1].date.slice(5) !== "09-01" || positionedResult[1].start !== "07:30" || positionedResult[5].title !== "Frei" || positionedResult[6].title !== "Frei") throw new Error("Bildlayout: vollständige Woche, freie Tage oder zeilenweise Zeiten wurden falsch zugeordnet.");
+if (positionedResult.length !== 7 || positionedResult[0].date !== "2026-08-31" || positionedResult[0].title !== "Frei" || positionedResult[0].sourceMarker !== "__EMPTY__" || positionedResult[1].date !== "2026-09-01" || positionedResult[1].start !== "07:30" || positionedResult[5].title !== "Frei" || positionedResult[6].title !== "Frei") throw new Error("Bildlayout: ältere Kalenderwoche, freie Tage oder zeilenweise Zeiten wurden falsch zugeordnet.");
+const splitContext = { ...context, window: { ...context.window } };
+vm.runInNewContext(code.replace("window.TimeFlowPrivateScheduleMerge = mergeEntries;", "window.AuditSaveColleagues = saveColleagues; window.TimeFlowPrivateScheduleMerge = mergeEntries;"), splitContext);
+const splitRows = [
+  { date: "2026-11-02", personName: "Test Kollegin", start: "08:00", end: "12:00" },
+  { date: "2026-11-02", personName: "Test Kollegin", start: "16:00", end: "20:00" }
+];
+const savedSplit = splitContext.window.AuditSaveColleagues(splitRows);
+if (savedSplit.length !== 2) throw new Error("Zwei Kollegenschichten am selben Tag müssen beide gespeichert werden.");
+const correctedSplit = splitContext.window.AuditSaveColleagues([{ ...splitRows[0], end: "13:00" }]);
+if (correctedSplit.length !== 1 || correctedSplit[0].end !== "13:00") throw new Error("Ein erneuter Import muss die alten Schichten dieses Personentags ersetzen.");
 const screenshotLike = { blocks: [{ paragraphs: [{ lines: [
   { words: [word("05", 350, 20), word(".", 380, 20), word("10", 390, 20), word("-", 430, 20), word("11", 450, 20), word(".", 480, 20), word("10", 490, 20)] },
   ...[5, 6, 7, 8, 9, 10, 11].map((day, index) => {

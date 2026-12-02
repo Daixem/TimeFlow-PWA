@@ -95,7 +95,8 @@
   function scheduleDueForMonth(month, today = currentDate()) {
     const todayMonth = today.slice(0, 7);
     if (month > todayMonth) return { hasSchedule: false, targetDue: 0, absenceCredit: 0, extraFreeDays: 0 };
-    const limit = month < todayMonth ? `${month}-31` : today;
+    const [year, monthNumber] = month.split("-").map(Number);
+    const limit = month < todayMonth ? new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10) : today;
     const allSchedule = schedule();
     const allEntriesByDate = new Map();
     allSchedule.filter((entry) => entry.date <= limit).forEach((entry) => allEntriesByDate.set(entry.date, entry));
@@ -123,7 +124,15 @@
     // Normal weekly rest days are target-free. Each additional free day is
     // one missed contract day; paid vacation/sickness is offset by its credit.
     const contractualTarget = (contractualDays + extraFreeDays) * dailyTarget() + absenceCredit;
-    return { hasSchedule: true, targetDue: contractualTarget, absenceCredit, extraFreeDays, contractualDays, normalFreeDays };
+    // A single imported shift must not replace the target for an entire month.
+    // Only a roster that accounts for every elapsed calendar day is authoritative.
+    const firstDay = new Date(`${month}-01T12:00:00`);
+    const lastDay = new Date(`${limit}T12:00:00`);
+    let complete = true;
+    for (const date = new Date(firstDay); date <= lastDay; date.setDate(date.getDate() + 1)) {
+      if (!entriesByDate.has(date.toLocaleDateString("sv-SE"))) { complete = false; break; }
+    }
+    return { hasSchedule: complete, targetDue: contractualTarget, absenceCredit, extraFreeDays, contractualDays, normalFreeDays };
   }
   function weekdaysThrough(month, date) {
     const [year, monthNumber] = month.split("-").map(Number);
@@ -195,9 +204,10 @@
     if (month < currentMonth()) {
       const archive = readObject(ARCHIVE_KEY);
       const archived = archive[month];
-      if (archived) return { ...archived, entries: monthEntries };
-      archive[month] = { ...calculated, archivedAt: new Date().toISOString() };
-      platform().storage.setItem(ARCHIVE_KEY, JSON.stringify(archive));
+      if (!archived || Object.keys(calculated).some((key) => archived[key] !== calculated[key])) {
+        archive[month] = { ...calculated, archivedAt: new Date().toISOString() };
+        platform().storage.setItem(ARCHIVE_KEY, JSON.stringify(archive));
+      }
     }
     return { ...calculated, entries: monthEntries };
   }
@@ -215,7 +225,7 @@
   }
   function archivePreviousMonth() {
     const month = currentMonth(); const state = readObject(STATE_KEY);
-    if (state.month && state.month < month && state.values) { const archive = readObject(ARCHIVE_KEY); if (!archive[state.month]) { const values = state.values; archive[state.month] = { ...values, targetDue: values.target, balance: values.stamped + values.manual + Number(values.absenceCredit || 0) - values.target, archivedAt: new Date().toISOString() }; platform().storage.setItem(ARCHIVE_KEY, JSON.stringify(archive)); } }
+    if (state.month && state.month < month && state.values) { const archive = readObject(ARCHIVE_KEY); if (!archive[state.month]) { const values = state.values; archive[state.month] = { ...values, targetDue: values.targetDue, balance: values.stamped + values.manual + Number(values.absenceCredit || 0) - values.targetDue, archivedAt: new Date().toISOString() }; platform().storage.setItem(ARCHIVE_KEY, JSON.stringify(archive)); } }
     if (state.month !== month) platform().storage.setItem(STATE_KEY, JSON.stringify({ month }));
   }
   function rememberCurrentMonth(values) { platform().storage.setItem(STATE_KEY, JSON.stringify({ month: currentMonth(), values: { stamped: values.stamped, manual: values.manual, absenceCredit: values.absenceCredit, target: values.target, targetDue: values.targetDue, balance: values.balance } })); }

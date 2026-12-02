@@ -71,7 +71,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function mergeColleagueRows(remoteRows, localRows) {
     const merged = new Map();
-    const keyOf = (entry) => `${entry.date}|${String(entry.personName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim()}`;
+    const keyOf = (entry) => `${entry.date}|${String(entry.personName || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim()}|${entry.start || ""}|${entry.end || ""}`;
     (Array.isArray(remoteRows) ? remoteRows : []).filter((entry) => entry && typeof entry.date === "string" && typeof entry.personName === "string").forEach((entry) => merged.set(keyOf(entry), entry));
     (Array.isArray(localRows) ? localRows : []).filter((entry) => entry && typeof entry.date === "string" && typeof entry.personName === "string").forEach((entry) => merged.set(keyOf(entry), entry));
     return [...merged.values()].sort((a, b) => `${a.date}${a.start || ""}${a.personName}`.localeCompare(`${b.date}${b.start || ""}${b.personName}`));

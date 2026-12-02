@@ -1,6 +1,11 @@
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 
+const FixedDate = class extends Date {
+  constructor(...args) { super(...(args.length ? args : ["2026-12-02T12:00:00Z"])); }
+  static now() { return new Date("2026-12-02T12:00:00Z").getTime(); }
+};
+
 const account = await readFile(new URL("../js/private-account.js", import.meta.url), "utf8");
 const home = await readFile(new URL("../js/private-home.js", import.meta.url), "utf8");
 const core = await readFile(new URL("../js/script.js", import.meta.url), "utf8");
@@ -18,7 +23,7 @@ const week = [
 const storage = new Map([["timeflow-private-schedule-v1", JSON.stringify(week)], ["timeflow-settings-v1", JSON.stringify({ dailyTargetMinutes: 480 })]]);
 const context = {
   window: { TimeFlowPlatform: { storage: { getItem: (key) => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) } } },
-  document: { readyState: "loading", addEventListener() {} }, Date, JSON, Map, Math, String, Number, Array, Object, RegExp, console
+  document: { readyState: "loading", addEventListener() {} }, Date: FixedDate, JSON, Map, Math, String, Number, Array, Object, RegExp, console
 };
 vm.runInNewContext(account, context);
 const weeklyTarget = context.window.TimeFlowPrivateAccount.scheduleDueForMonth("2026-09", "2026-09-06");
@@ -68,3 +73,33 @@ if (serverTotals.stamped !== 480 || serverTotals.manual !== -50 || serverTotals.
   throw new Error("Serverstempelungen müssen als Arbeitszeit zählen und getrennt von Zeitkorrekturen verrechnet werden.");
 }
 console.log("Serverstempelung: 480 Minuten Arbeitszeit und -50 Minuten Korrektur korrekt getrennt verrechnet.");
+
+const auditStorage = new Map([
+  ["timeflow-settings-v1", JSON.stringify({ weeklyTargetHours: 39, regularWorkDays: 5, monthlyTargetHours: 169 })],
+  ["timeflow-private-schedule-v1", JSON.stringify([{ date: "2026-11-02", title: "Spätschicht", start: "14:00", end: "22:00", break: 30 }])]
+]);
+const auditContext = {
+  ...context,
+  window: { TimeFlowPlatform: { storage: { getItem: (key) => auditStorage.get(key) || null, setItem: (key, value) => auditStorage.set(key, value) } } }
+};
+vm.runInNewContext(account.replace("window.TimeFlowPrivateAccount = {", "window.TimeFlowPrivateAccount = { monthlyValues,"), auditContext);
+const auditAccount = auditContext.window.TimeFlowPrivateAccount;
+if (auditAccount.scheduleDueForMonth("2026-11").hasSchedule || auditAccount.monthlyValues("2026-11").targetDue !== 169 * 60) throw new Error("Ein einzelner importierter Tag darf das Monatssoll nicht ersetzen.");
+const completeNovember = Array.from({ length: 30 }, (_, index) => {
+  const date = `2026-11-${String(index + 1).padStart(2, "0")}`;
+  const weekend = [0, 6].includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  return { date, title: weekend ? "Frei" : "Frühschicht", start: weekend ? "" : "08:00", end: weekend ? "" : "16:00", break: 0 };
+});
+auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(completeNovember));
+if (!auditAccount.scheduleDueForMonth("2026-11").hasSchedule) throw new Error("Ein vollständiger Monat mit 30 Tagen muss als kompletter Dienstplan erkannt werden.");
+const october = Array.from({ length: 31 }, (_, index) => {
+  const date = `2026-10-${String(index + 1).padStart(2, "0")}`;
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return { date, title: weekday === 0 || weekday === 6 ? "Frei" : "Frühschicht", start: weekday === 0 || weekday === 6 ? "" : "08:00", end: weekday === 0 || weekday === 6 ? "" : "16:00", break: 0 };
+});
+auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(october));
+const beforeCorrection = auditAccount.monthlyValues("2026-10");
+auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(october.map((entry) => entry.date === "2026-10-03" ? { ...entry, title: "Frühschicht", start: "08:00", end: "16:00" } : entry)));
+const afterCorrection = auditAccount.monthlyValues("2026-10");
+if (!beforeCorrection.scheduleBased || afterCorrection.targetDue - beforeCorrection.targetDue !== 468 || afterCorrection.balance !== -afterCorrection.targetDue) throw new Error("Archivierte Monate müssen nach Dienstplanänderungen neu berechnet werden.");
+console.log("Arbeitszeitkonto: unvollständiger Monatsplan und nachträgliche Archivkorrektur geprüft.");
