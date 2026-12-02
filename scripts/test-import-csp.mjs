@@ -5,8 +5,8 @@ const worker = await readFile("dist/server/index.js", "utf8");
 const pagesBuilder = await readFile("scripts/build-pages.mjs", "utf8");
 
 for (const marker of [
-  'PDFJS_MODULE_URL = localAssetUrl("../vendor/pdfjs/pdf.min.mjs")',
-  'PDFJS_WORKER_URL = localAssetUrl("../vendor/pdfjs/pdf.worker.min.mjs")',
+  'PDFJS_MODULE_URL = localAssetUrl("../vendor/pdfjs/pdf.min.js")',
+  'PDFJS_WORKER_URL = localAssetUrl("../vendor/pdfjs/pdf.worker.min.js")',
   'const TESSERACT_MODULE_URL = localAssetUrl("../vendor/tesseract/tesseract.esm.min.js")',
   'const TESSERACT_WORKER_URL = localAssetUrl("../vendor/tesseract/worker.min.js")',
   'const TESSERACT_CORE_URL = localAssetUrl("../vendor/tesseract/core")',
@@ -38,14 +38,14 @@ for (const marker of [
 if (worker.includes("cdn.jsdelivr.net")) throw new Error("Der aktive OCR-Pfad darf keine jsDelivr-Laufzeitabhängigkeit mehr enthalten.");
 if (!/const entries = \[[^\]]*"vendor"/.test(pagesBuilder)) throw new Error("GitHub-Pages-Build veröffentlicht die lokalen OCR-Hilfsdateien nicht.");
 for (const file of [
-  "vendor/pdfjs/pdf.min.mjs",
-  "vendor/pdfjs/pdf.worker.min.mjs",
+  "vendor/pdfjs/pdf.min.js",
+  "vendor/pdfjs/pdf.worker.min.js",
   "vendor/tesseract/tesseract.esm.min.js",
   "vendor/tesseract/worker.min.js",
   "vendor/tesseract/core/tesseract-core-lstm.wasm.js",
   "vendor/tesseract/lang/4.0.0/deu.traineddata.gz"
 ]) await access(file);
-for (const file of ["vendor/pdfjs/pdf.min.mjs", "vendor/pdfjs/pdf.worker.min.mjs"]) {
+for (const file of ["vendor/pdfjs/pdf.min.js", "vendor/pdfjs/pdf.worker.min.js"]) {
   if (!await readFile(file, "utf8").then((value) => value.includes("Copyright 2024 Mozilla Foundation"))) throw new Error(`Lokale PDF-Komponente fehlt oder ist unvollständig: ${file}`);
   if (!await readFile("sw.js", "utf8").then((value) => value.includes(`"${file}"`))) throw new Error(`PDF-Komponente wird offline nicht vorgehalten: ${file}`);
 }

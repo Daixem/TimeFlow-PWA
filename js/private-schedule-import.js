@@ -7,8 +7,8 @@
   // assets rather than an unbounded dynamic CDN import that can stall in a PWA.
   const importScriptUrl = document.currentScript?.src || window.location.href;
   const localAssetUrl = (path) => new URL(path, importScriptUrl).toString();
-  const PDFJS_MODULE_URL = localAssetUrl("../vendor/pdfjs/pdf.min.mjs");
-  const PDFJS_WORKER_URL = localAssetUrl("../vendor/pdfjs/pdf.worker.min.mjs");
+  const PDFJS_MODULE_URL = localAssetUrl("../vendor/pdfjs/pdf.min.js");
+  const PDFJS_WORKER_URL = localAssetUrl("../vendor/pdfjs/pdf.worker.min.js");
   const TESSERACT_MODULE_URL = localAssetUrl("../vendor/tesseract/tesseract.esm.min.js");
   const TESSERACT_WORKER_URL = localAssetUrl("../vendor/tesseract/worker.min.js");
   const TESSERACT_CORE_URL = localAssetUrl("../vendor/tesseract/core");
