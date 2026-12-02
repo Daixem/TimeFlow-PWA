@@ -1,1 +1,9 @@
 .private-import-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}.private-import-panel header [data-manual-plan]{background:#0b3768}@media(max-width:1400px){.private-import-panel header{align-items:stretch;flex-direction:column}.private-import-actions{width:100%;grid-template-columns:1fr}.private-import-actions button{width:100%}}
+
+/* Keep the import actions readable at desktop zoom, on tablets and on phones. */
+.private-import-panel>header{display:grid;grid-template-columns:minmax(0,1fr);align-items:stretch}
+.private-import-panel>header>div:first-child{min-width:0}
+.private-import-panel .private-import-actions{width:100%;min-width:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.private-import-panel .private-import-actions button{display:flex;align-items:center;justify-content:center;gap:.5em;min-width:0;width:100%;min-height:48px;white-space:normal;text-align:center;line-height:1.25}
+.private-import-panel .private-import-actions button span{min-width:0;overflow-wrap:anywhere}
+.private-import-panel .private-import-actions button i{flex:none}
