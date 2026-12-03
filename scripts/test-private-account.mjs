@@ -50,6 +50,7 @@ console.log("Privates Arbeitszeitkonto: Stempelungen, Anfangsstände sowie Plus-
 // Exercise completed server sessions through the real cache reader and totals.
 // Expose the closure only in this VM; the browser's public API stays unchanged.
 const serverStorage = new Map([
+  ["timeflow-private-account-v1", JSON.stringify([{ id: "legacy-local", date: "2026-11-04", adjustment: 999, source: "manual", entryType: "time_correction" }])],
   ["timeflow-work-time-sessions-v1", JSON.stringify({ sessions: [
     { id: "test-session", work_date: "2026-11-04", net_minutes: 480 }
   ] })],
@@ -76,6 +77,10 @@ serverStorage.set("timeflow-work-time-correction-pending-v1", JSON.stringify({ e
 if (serverContext.window.TimeFlowPrivateAccount.monthlyValues("2026-11").manual !== -50) throw new Error("Eine abgelehnte Korrektur ohne echte Server-Warteschlange darf nicht als gespeichert erscheinen.");
 serverStorage.set("timeflow-work-time-pending-v1", JSON.stringify({ change: { correctionId: "old-rejected-correction", eventType: "TIME_CORRECTION" } }));
 if (serverContext.window.TimeFlowPrivateAccount.monthlyValues("2026-11").manual !== -65) throw new Error("Eine tatsächlich ausstehende Korrektur muss bis zur Synchronisierung sichtbar bleiben.");
+serverStorage.set("timeflow-work-time-current-v1", JSON.stringify({ manualCorrections: [{ id: "test-correction", date: "2026-11-04", adjustmentMinutes: -50 }], manualEntries: [{ id: "manual-shift", date: "2026-11-04", minutes: 60, entryType: "manual_work" }] }));
+if (serverContext.window.TimeFlowPrivateAccount.monthlyValues("2026-11").stamped !== 540) throw new Error("Manuell erfasste Arbeit muss vor dem Löschen angerechnet werden.");
+serverStorage.set("timeflow-work-time-current-v1", JSON.stringify({ manualCorrections: [{ id: "test-correction", date: "2026-11-04", adjustmentMinutes: -50 }], manualEntries: [{ id: "manual-shift", date: "2026-11-04", minutes: 60, entryType: "manual_work", revoked: true }] }));
+if (serverContext.window.TimeFlowPrivateAccount.monthlyValues("2026-11").stamped !== 480) throw new Error("Gelöschte manuelle Arbeit darf nicht mehr im Arbeitszeitkonto zählen.");
 console.log("Serverstempelung: 480 Minuten Arbeitszeit und -50 Minuten Korrektur korrekt getrennt verrechnet.");
 
 const auditStorage = new Map([

@@ -321,9 +321,15 @@ function serverWorkTimeState(command, currentState, now, policy) {
   if (eventType === "CORRECTION_REVOKED") {
     const corrections = Array.isArray(base.manualCorrections) ? base.manualCorrections.filter((item) => item && typeof item === "object") : [];
     const index = corrections.findIndex((item) => item.id === command.correctionId && !item.revoked);
-    if (index < 0) return null;
-    corrections[index] = { ...corrections[index], revoked: true, revokeNote: command.note };
-    return { ...base, manualCorrections: corrections };
+    if (index >= 0) {
+      corrections[index] = { ...corrections[index], revoked: true, revokeNote: command.note };
+      return { ...base, manualCorrections: corrections };
+    }
+    const entries = Array.isArray(base.manualEntries) ? base.manualEntries.filter((item) => item && typeof item === "object") : [];
+    const entryIndex = entries.findIndex((item) => item.id === command.correctionId && !item.revoked);
+    if (entryIndex < 0) return null;
+    entries[entryIndex] = { ...entries[entryIndex], revoked: true, revokeNote: command.note };
+    return { ...base, manualEntries: entries };
   }
   const entries = Array.isArray(base.manualEntries) ? base.manualEntries.filter((item) => item && typeof item === "object") : [];
   if (entries.some((item) => item.id === command.entryId)) return null;

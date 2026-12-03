@@ -224,6 +224,9 @@ await put(normalUserId, { expectedRevision: 9, eventType: "CLOCK_OUT" });
 if (database.sessions.filter((session) => session.user_id === normalUserId).length !== 2) throw new Error("Multiple completed days were not retained as separate server sessions.");
 const reloadedSessions = await expectStatus(`/api/work-time/sessions?month=${sessionMonth}`, 200, { headers: headersFor(normalUserId) });
 if ((await reloadedSessions.json()).sessions.length !== 2) throw new Error("A second client or reload cannot see all completed server sessions.");
+response = await put(normalUserId, { expectedRevision: 10, eventType: "CORRECTION_REVOKED", correctionId: "manual-entry-1", note: "manual entry removed" });
+if ((await response.json()).revision !== 11 || !JSON.parse(database.current.get(normalUserId).state_json).manualEntries[0].revoked || database.journal.at(-1).event_type !== "CORRECTION_REVOKED") throw new Error("Removing manual work must update the account state and preserve the audit trail.");
+await expectStatus("/api/work-time", 409, { method: "PUT", headers: { ...headersFor(normalUserId), Origin: "https://timeflow.test", "Content-Type": "application/json" }, body: JSON.stringify({ expectedRevision: 11, eventType: "CORRECTION_REVOKED", correctionId: "manual-entry-1", note: "again" }) });
 
 const failureUser = "work-time-journal-failure";
 database.failJournalOnce = true;
