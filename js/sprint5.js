@@ -266,6 +266,7 @@ document.addEventListener("DOMContentLoaded", () => {
     saveSettings();
     renderControls();
   }));
+  document.addEventListener("timeflow:sync-restored", () => { settings = loadSettings(); renderControls(); });
   page.querySelector("[data-settings-back]").addEventListener("click", () => document.dispatchEvent(new CustomEvent("timeflow:open-profile")));
   page.querySelector("[data-check-update]").addEventListener("click", (event) => checkForUpdate(event.currentTarget));
   page.querySelector("[data-export-data]").addEventListener("click", exportData);

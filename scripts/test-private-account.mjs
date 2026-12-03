@@ -92,6 +92,19 @@ const completeNovember = Array.from({ length: 30 }, (_, index) => {
 });
 auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(completeNovember));
 if (!auditAccount.scheduleDueForMonth("2026-11").hasSchedule) throw new Error("Ein vollständiger Monat mit 30 Tagen muss als kompletter Dienstplan erkannt werden.");
+if (auditAccount.monthlyValues("2026-11").normalFreeDays !== 2) throw new Error("Die Zahl regulärer freier Tage muss im Arbeitszeitkonto angezeigt werden.");
+if (auditAccount.monthlyValues("2026-11").targetDue !== 169 * 60) throw new Error("Ein vollständig geplanter Monat muss beim festen Monatssoll enden.");
+const firstDaysOfDecember = ["2026-12-01", "2026-12-02", "2026-12-03"].map((date) => ({ date, title: "Frühschicht", start: "08:00", end: "16:00" }));
+auditStorage.set("timeflow-settings-v1", JSON.stringify({ weeklyTargetHours: 40, regularWorkDays: 5, monthlyTargetHours: 169 }));
+auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(firstDaysOfDecember));
+const decemberDue = auditAccount.monthlyValues("2026-12");
+if (!decemberDue.scheduleBased || decemberDue.targetDue !== Math.round(169 * 60 * 2 / 23)) throw new Error("Das feste Monatssoll muss die vorliegenden Arbeitstage anteilig bestimmen.");
+auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(firstDaysOfDecember.map((entry) => entry.date === "2026-12-02" ? { ...entry, title: "Urlaub", start: "", end: "" } : entry)));
+const decemberVacation = auditAccount.monthlyValues("2026-12");
+if (decemberVacation.absenceCredit !== Math.round(169 * 60 / 23) || decemberVacation.targetDue !== decemberDue.targetDue) throw new Error("Urlaub muss beim festen Monatssoll ohne zusätzlichen Fehlbetrag angerechnet werden.");
+auditStorage.set("timeflow-private-schedule-v1", JSON.stringify(firstDaysOfDecember.map((entry) => entry.date === "2026-12-02" ? { ...entry, title: "Frei", start: "", end: "" } : entry)));
+if (auditAccount.monthlyValues("2026-12").targetDue !== Math.round(169 * 60 / 23)) throw new Error("Ein regulär freier Tag darf beim festen Monatssoll keinen zusätzlichen Tageswert erzeugen.");
+auditStorage.set("timeflow-settings-v1", JSON.stringify({ weeklyTargetHours: 39, regularWorkDays: 5, monthlyTargetHours: 0 }));
 const october = Array.from({ length: 31 }, (_, index) => {
   const date = `2026-10-${String(index + 1).padStart(2, "0")}`;
   const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();

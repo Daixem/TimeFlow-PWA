@@ -102,7 +102,7 @@
     allSchedule.filter((entry) => entry.date <= limit).forEach((entry) => allEntriesByDate.set(entry.date, entry));
     const entriesByDate = new Map([...allEntriesByDate].filter(([date]) => date.startsWith(month)));
     if (!entriesByDate.size) return { hasSchedule: false, targetDue: 0, absenceCredit: 0, extraFreeDays: 0 };
-    let contractualDays = 0; let absenceCredit = 0;
+    let contractualDays = 0; let absenceDays = 0; let absenceCredit = 0;
     const relevantWeeks = new Set([...entriesByDate.values()].map((entry) => mondayFor(entry.date)));
     // Check the whole Monday–Sunday roster, including days across a month
     // boundary, to find which free days exceed the contract's weekly allowance.
@@ -115,7 +115,7 @@
       // Paid absence is credited for the missed planned shift (or the normal
       // contract day when no shift duration is available). It must not add a
       // deficit or fictitious worked time to the visible attendance total.
-      if (isCreditedAbsence(entry)) { absenceCredit += creditedAbsenceMinutes(entry); return; }
+      if (isCreditedAbsence(entry)) { absenceDays += 1; absenceCredit += creditedAbsenceMinutes(entry); return; }
       contractualDays += 1;
     });
     const normalFreeDays = 7 - Math.max(1, Math.min(7, Number(settings().regularWorkDays || 5)));
@@ -132,7 +132,7 @@
     for (const date = new Date(firstDay); date <= lastDay; date.setDate(date.getDate() + 1)) {
       if (!entriesByDate.has(date.toLocaleDateString("sv-SE"))) { complete = false; break; }
     }
-    return { hasSchedule: complete, targetDue: contractualTarget, absenceCredit, extraFreeDays, contractualDays, normalFreeDays };
+    return { hasSchedule: complete, targetDue: contractualTarget, absenceCredit, absenceDays, extraFreeDays, contractualDays, normalFreeDays };
   }
   function weekdaysThrough(month, date) {
     const [year, monthNumber] = month.split("-").map(Number);
@@ -150,6 +150,16 @@
     if (month > todayMonth) return 0;
     const workdays = weekdaysThrough(month, today);
     return workdays.total ? Math.round(target * workdays.due / workdays.total) : target;
+  }
+  function fixedMonthlyScheduleValues(month, target, scheduled) {
+    const [year, monthNumber] = month.split("-").map(Number);
+    const monthEnd = `${month}-${String(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()).padStart(2, "0")}`;
+    const fullMonth = scheduleDueForMonth(month, monthEnd);
+    const scheduledDays = Number(fullMonth.contractualDays || 0) + Number(fullMonth.absenceDays || 0) + Number(fullMonth.extraFreeDays || 0);
+    const expectedDays = fullMonth.hasSchedule && scheduledDays > 0 ? scheduledDays : weekdaysThrough(month, monthEnd).total;
+    if (!expectedDays) return { targetDue: 0, absenceCredit: 0 };
+    const elapsedDays = Number(scheduled.contractualDays || 0) + Number(scheduled.absenceDays || 0) + Number(scheduled.extraFreeDays || 0);
+    return { targetDue: Math.round(target * elapsedDays / expectedDays), absenceCredit: Math.round(target * Number(scheduled.absenceDays || 0) / expectedDays) };
   }
   function downloadCsv(entries) {
     const rows = [["Datum", "Art", "Notiz", "Arbeitszeit Minuten", "Soll Minuten", "Korrektur Minuten"], ...entries.map((entry) => [entry.date, entryType(entry), entry.note || "", entry.minutes || 0, entry.target || 0, entry.adjustment || 0])];
@@ -198,9 +208,11 @@
     const configuredMonthlyTarget = Number(targets[month] ?? settings().monthlyTargetHours ?? 0);
     const target = Math.round(configuredMonthlyTarget > 0 ? configuredMonthlyTarget * 60 : weeklyTarget() * 52 / 12);
     const scheduled = scheduleDueForMonth(month);
-    const targetDue = scheduled.hasSchedule ? scheduled.targetDue : targetDueForMonth(month, target);
-    const absenceCredit = scheduled.absenceCredit || 0;
-    const calculated = { stamped, manual, target, targetDue, absenceCredit, extraFreeDays: scheduled.extraFreeDays || 0, scheduleBased: scheduled.hasSchedule, balance: stamped + manual + absenceCredit - targetDue };
+    const fixedMonthlyTarget = configuredMonthlyTarget > 0;
+    const fixedScheduleValues = fixedMonthlyTarget && scheduled.hasSchedule ? fixedMonthlyScheduleValues(month, target, scheduled) : null;
+    const targetDue = fixedScheduleValues?.targetDue ?? (scheduled.hasSchedule ? scheduled.targetDue : targetDueForMonth(month, target));
+    const absenceCredit = fixedScheduleValues?.absenceCredit ?? (scheduled.absenceCredit || 0);
+    const calculated = { stamped, manual, target, targetDue, absenceCredit, fixedMonthlyTarget, extraFreeDays: scheduled.extraFreeDays || 0, normalFreeDays: scheduled.normalFreeDays ?? Math.max(0, 7 - Number(settings().regularWorkDays || 5)), scheduleBased: scheduled.hasSchedule, balance: stamped + manual + absenceCredit - targetDue };
     if (month < currentMonth()) {
       const archive = readObject(ARCHIVE_KEY);
       const archived = archive[month];
@@ -249,8 +261,8 @@
     archivePreviousMonth();
     document.body.insertAdjacentHTML("beforeend", `<dialog class="private-account-dialog" id="privateAccountDialog"><header><div><small>PRIVAT · ARBEITSZEITKONTO</small><h2>Mein Arbeitszeitkonto</h2><p>Stempelungen werden automatisch übernommen. Anfangsstände und Korrekturen kannst du manuell ergänzen.</p></div><button type="button" data-close-private-account aria-label="Schließen"><i class="fa-solid fa-xmark"></i></button></header><section class="private-account-summary"><span><small>ERFASSTE ARBEITSZEIT</small><strong data-account-stamped>0 h 0 min</strong></span><span><small>MANUELLE KORREKTUREN</small><strong data-account-manual>0 h 0 min</strong></span><span><small>ANGERECHNETE ABWESENHEIT</small><strong data-account-absence>0 h 0 min</strong></span><span><small>AKTUELLER SALDO</small><strong data-account-balance>0 h 0 min</strong></span><span><small>MONATSSOLL</small><strong data-account-target>0 h 0 min</strong></span><span><small>SOLL BIS HEUTE</small><strong data-account-target-due>0 h 0 min</strong></span></section><p class="private-account-model" data-account-model></p><form class="private-account-form"><label>Datum<input name="date" type="date" required></label><label>Kategorie<select name="entryType"><option value="time_correction">Zeitkorrektur</option><option value="opening_balance">Anfangssaldo</option><option value="manual_work">Manuell erfasste Arbeitszeit</option></select></label><label>Art<select name="direction"><option value="1">Guthaben hinzufügen</option><option value="-1">Stunden abziehen</option></select></label><label>Stunden<input name="hours" type="number" min="0" max="9999" value="0" required></label><label>Minuten<input name="minutes" type="number" min="0" max="59" value="0" required></label><label>Notiz<input name="note" type="text" maxlength="80" placeholder="z. B. Anfangsstand oder Korrektur"></label><button type="submit"><i class="fa-solid fa-plus"></i> Im Arbeitszeitkonto speichern</button></form><section class="private-account-list" data-account-list></section></dialog>`);
     const dialog = document.getElementById("privateAccountDialog"); const form = dialog.querySelector("form"); form.elements.date.value = currentDate(); dialog.querySelector(".private-account-summary").insertAdjacentHTML("afterend", `<label class="private-account-period"><i class="fa-regular fa-calendar"></i><span>Monatsarchiv</span><input type="month" data-account-month-picker aria-label="Monat auswählen"></label><div class="private-account-export"><button type="button" data-account-csv><i class="fa-solid fa-file-csv"></i> CSV exportieren</button><button type="button" data-account-pdf><i class="fa-solid fa-file-pdf"></i> PDF speichern</button><button type="button" data-account-audit><i class="fa-solid fa-clock-rotate-left"></i> Änderungsverlauf</button></div><section class="private-account-audit" data-account-audit-list hidden></section>`); const monthPicker = dialog.querySelector("[data-account-month-picker]"); monthPicker.value = currentMonth();
-    function render() { const entries = read().sort((a, b) => `${b.date}${b.id}`.localeCompare(`${a.date}${a.id}`)); const month = monthPicker.value || currentMonth(); const { stamped, manual, absenceCredit, target, targetDue, balance, extraFreeDays, normalFreeDays, scheduleBased, entries: monthEntries } = monthlyValues(month); renderHomeMonth();
-      dialog.querySelector("[data-account-stamped]").textContent = format(stamped); dialog.querySelector("[data-account-manual]").textContent = format(manual, true); dialog.querySelector("[data-account-absence]").textContent = format(absenceCredit); dialog.querySelector("[data-account-target]").textContent = format(target); dialog.querySelector("[data-account-target-due]").textContent = format(targetDue); dialog.querySelector("[data-account-balance]").textContent = format(balance, true); dialog.querySelector("[data-account-balance]").classList.toggle("is-negative", balance < 0); dialog.querySelector("[data-account-model]").textContent = scheduleBased ? `Vertragsmodell: ${format(weeklyTarget())} pro Woche (${format(dailyTarget())} je Vertragstag). ${normalFreeDays} freie Tage je Montag–Sonntag sind regulär${extraFreeDays ? `; ${extraFreeDays} zusätzliche freie${extraFreeDays === 1 ? "r Tag zählt" : " Tage zählen"} als fehlende Sollzeit` : ""}. Urlaub und Krankheit werden angerechnet.` : "Ohne Dienstplan wird das hinterlegte Monatssoll anteilig auf Werktage verteilt."; const homeCaptured = document.getElementById("privateAccountCaptured"); const homeManual = document.getElementById("privateAccountManual"); const homeBalance = document.getElementById("privateAccountBalance"); if (homeCaptured) homeCaptured.textContent = format(stamped); if (homeManual) homeManual.textContent = `Soll ${format(targetDue)}`; if (homeBalance) { homeBalance.textContent = format(balance, true); homeBalance.classList.toggle("positive", balance >= 0); }
+    function render() { const entries = read().sort((a, b) => `${b.date}${b.id}`.localeCompare(`${a.date}${a.id}`)); const month = monthPicker.value || currentMonth(); const { stamped, manual, absenceCredit, target, targetDue, balance, extraFreeDays, normalFreeDays, fixedMonthlyTarget, scheduleBased, entries: monthEntries } = monthlyValues(month); renderHomeMonth();
+      dialog.querySelector("[data-account-stamped]").textContent = format(stamped); dialog.querySelector("[data-account-manual]").textContent = format(manual, true); dialog.querySelector("[data-account-absence]").textContent = format(absenceCredit); dialog.querySelector("[data-account-target]").textContent = format(target); dialog.querySelector("[data-account-target-due]").textContent = format(targetDue); dialog.querySelector("[data-account-balance]").textContent = format(balance, true); dialog.querySelector("[data-account-balance]").classList.toggle("is-negative", balance < 0); dialog.querySelector("[data-account-model]").textContent = scheduleBased ? `Vertragsmodell: ${format(weeklyTarget())} pro Woche (${format(dailyTarget())} je Vertragstag). ${normalFreeDays} freie Tage je Montag–Sonntag sind regulär${extraFreeDays ? `; ${extraFreeDays} zusätzliche freie${extraFreeDays === 1 ? "r Tag zählt" : " Tage zählen"} als fehlende Sollzeit` : ""}. ${fixedMonthlyTarget ? `Für den Saldo gilt das feste Monatssoll von ${format(target)}. ` : ""}Urlaub und Krankheit werden angerechnet.` : "Ohne Dienstplan wird das hinterlegte Monatssoll anteilig auf Werktage verteilt."; const homeCaptured = document.getElementById("privateAccountCaptured"); const homeManual = document.getElementById("privateAccountManual"); const homeBalance = document.getElementById("privateAccountBalance"); if (homeCaptured) homeCaptured.textContent = format(stamped); if (homeManual) homeManual.textContent = `Soll ${format(targetDue)}`; if (homeBalance) { homeBalance.textContent = format(balance, true); homeBalance.classList.toggle("positive", balance >= 0); }
       dialog.querySelector("[data-account-list]").innerHTML = monthEntries.length ? monthEntries.map((entry) => { const work = isWork(entry); const typeLabel = entryType(entry) === "opening_balance" ? "Anfangssaldo" : entryType(entry) === "manual_work" ? "Manuelle Arbeitszeit" : entryType(entry) === "stamped_work" ? "Automatisch" : "Zeitkorrektur"; return `<article><span><strong>${escapeHtml(entry.note || (work ? "Arbeitszeit" : "Korrektur"))}</strong><small>${new Date(`${entry.date}T12:00:00`).toLocaleDateString(locale(), { day: "2-digit", month: "2-digit", year: "numeric" })} · ${typeLabel}</small></span><b>${work ? format(entry.minutes) : format(entry.adjustment, true)}</b><span class="account-row-actions"><button type="button" data-edit-account="${entry.id}" aria-label="Eintrag korrigieren"><i class="fa-solid fa-pen"></i></button><button type="button" data-delete-account="${entry.id}" aria-label="Eintrag löschen"><i class="fa-regular fa-trash-can"></i></button></span></article>`; }).join("") : '<p class="private-import-empty">Für diesen Monat sind noch keine Arbeitszeiten vorhanden.</p>';
     }
     form.addEventListener("submit", async (event) => { event.preventDefault(); const hours = Number(form.elements.hours.value || 0); const minuteValue = Number(form.elements.minutes.value || 0); const value = hours * 60 + minuteValue; if (!value) return; const type = form.elements.entryType.value; const work = type === "manual_work"; const adjustment = work ? 0 : Number(form.elements.direction.value) * value; const entry = { id: `manual-${Date.now()}`, date: form.elements.date.value, minutes: work ? value : 0, target: 0, adjustment, note: form.elements.note.value.trim() || (work ? "Manuell erfasste Arbeitszeit" : type === "opening_balance" ? "Anfangssaldo" : "Manuelle Korrektur"), source: "manual", entryType: type };
