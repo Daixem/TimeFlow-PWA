@@ -34,6 +34,10 @@ class WorkTimeTestD1 {
 
   readFirst(sql, values) {
     if (sql.includes("FROM timeflow_beta_access")) return [normalUserId, otherUserId, "work-time-journal-failure"].includes(values[0]) ? { user_id: values[0] } : null;
+    if (sql.includes("SELECT revision FROM timeflow_work_time_journal")) {
+      const event = this.journal.find((entry) => entry.user_id === values[0] && entry.actor_user_id === values[1] && entry.event_type === values[2] && entry.effective_timestamp === values[3]);
+      return event ? { revision: event.revision } : null;
+    }
     if (sql.includes("FROM timeflow_work_time_current")) {
       const row = this.current.get(values[0]);
       return row ? { ...row } : null;
@@ -150,6 +154,11 @@ let response = await expectStatus("/api/work-time", 201, {
 });
 let body = await response.json();
 if (body.revision !== 1 || body.state.workStart !== offlineClockInAt || database.journal.length !== 1 || database.journal[0].actor_user_id !== normalUserId || database.journal[0].source !== "offline_clock" || database.journal[0].effective_timestamp !== offlineClockInAt) throw new Error("Offline CLOCK_IN must retain the local occurrence time while using the authenticated server actor.");
+response = await expectStatus("/api/work-time", 200, {
+  method: "PUT", headers: { ...headersFor(normalUserId), Origin: "https://timeflow.test", "Content-Type": "application/json" },
+  body: JSON.stringify({ expectedRevision: 0, eventType: "CLOCK_IN", occurredAt: offlineClockInAt })
+});
+if (!(await response.json()).idempotent || database.journal.length !== 1) throw new Error("A repeated clock-in with a lost response must acknowledge the original event without saving a duplicate.");
 
 await expectStatus("/api/work-time", 200, { headers: headersFor(normalUserId) });
 const beforeInvalidPayload = database.journal.length;

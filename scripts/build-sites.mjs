@@ -1157,6 +1157,7 @@ async function handleWorkTime(request, env, url) {
   const currentState = row ? storedWorkTimeState(row) : null;
   if (row && !currentState) return jsonResponse({ error: "stored_work_time_invalid" }, 500);
   const currentRevision = Number(row?.revision || 0);
+  const actorUserId = user.id;
   if (command.expectedRevision !== currentRevision) {
     // A request can reach D1 successfully while its response is lost. Offline
     // replay must recognize that already-journaled clock action instead of
@@ -1173,7 +1174,6 @@ async function handleWorkTime(request, env, url) {
   if (!nextState) return jsonResponse({ error: "invalid_work_time_transition" }, 409);
   const stateJson = JSON.stringify(nextState);
   const source = workTimeSource(eventType, target.adminCorrection, Boolean(command.occurredAt));
-  const actorUserId = user.id;
 
   try {
     if (!row) {
