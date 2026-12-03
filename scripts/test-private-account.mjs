@@ -72,6 +72,10 @@ const serverTotals = serverContext.window.TimeFlowPrivateAccount.monthlyValues("
 if (serverTotals.stamped !== 480 || serverTotals.manual !== -50 || serverTotals.balance !== 430 - serverTotals.targetDue) {
   throw new Error("Serverstempelungen müssen als Arbeitszeit zählen und getrennt von Zeitkorrekturen verrechnet werden.");
 }
+serverStorage.set("timeflow-work-time-correction-pending-v1", JSON.stringify({ entry: { id: "old-rejected-correction", date: "2026-11-04", adjustment: -15, entryType: "time_correction" } }));
+if (serverContext.window.TimeFlowPrivateAccount.monthlyValues("2026-11").manual !== -50) throw new Error("Eine abgelehnte Korrektur ohne echte Server-Warteschlange darf nicht als gespeichert erscheinen.");
+serverStorage.set("timeflow-work-time-pending-v1", JSON.stringify({ change: { correctionId: "old-rejected-correction", eventType: "TIME_CORRECTION" } }));
+if (serverContext.window.TimeFlowPrivateAccount.monthlyValues("2026-11").manual !== -65) throw new Error("Eine tatsächlich ausstehende Korrektur muss bis zur Synchronisierung sichtbar bleiben.");
 console.log("Serverstempelung: 480 Minuten Arbeitszeit und -50 Minuten Korrektur korrekt getrennt verrechnet.");
 
 const auditStorage = new Map([
